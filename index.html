@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>爆弾シューティングゲーム</title>
+<style>
+  body {
+    margin: 0;
+    padding: 12px;
+    text-align: center;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: #f5f5f5;
+  }
+  h1 {
+    margin: 8px 0;
+    font-size: 28px;
+  }
+  #instruction { 
+    font-size: 16px; 
+    color: #d00; 
+    font-weight: bold; 
+    margin: 4px 0 8px;
+  }
+  p {
+    margin: 4px 0;
+  }
+
+  #gameWrapper {
+    width: min(100vw - 32px, 640px);
+    margin: 0 auto;
+  }
+
+  /* ゲームエリア：端末幅に応じてリサイズ（3:2 の比率） */
+  #gameArea { 
+    width: 100%;
+    max-height: 70vh;
+    aspect-ratio: 3 / 2;
+    border: 2px solid black; 
+    margin: 10px auto 0; 
+    position: relative; 
+    background: #eee; 
+    overflow: hidden;
+  }
+
+  #player { 
+    width: 50px; 
+    height: 20px; 
+    background: blue; 
+    position: absolute; 
+    bottom: 0; 
+    left: 0; /* JSで中央に配置 */
+  }
+
+  .bomb { 
+    width: 40px; 
+    height: 40px; 
+    border-radius: 50%; 
+    background: red; 
+    position: absolute; 
+  }
+
+  .bullet { 
+    width: 15px; 
+    height: 25px; 
+    background: black; 
+    border-radius: 50%; 
+    position: absolute; 
+  }
+
+  /* 共通ボタン */
+  button { 
+    padding: 10px 20px; 
+    font-size: 16px; 
+    margin-top: 15px;
+    cursor: pointer;
+  }
+
+  #restartBtn, #startBtn {
+    display: none;
+  }
+
+  /* カウントダウン表示 */
+  #countdown {
+    font-size: 60px;
+    color: #333;
+    position: absolute;
+    top: 40%;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: bold;
+  }
+
+  #status {
+    font-size: 24px;
+    color: #d00;
+    font-weight: bold;
+    margin-top: 10px;
+  }
+
+  /* 🔽 スマホ・タブレット用 操作ボタン */
+  #controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-btn {
+    padding: 12px 18px;
+    font-size: 18px;
+    border-radius: 999px;
+    border: none;
+    background: #333;
+    color: #fff;
+    min-width: 90px;
+    box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .ctrl-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+  }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 22px; }
+    #instruction { font-size: 14px; }
+    .ctrl-btn { font-size: 16px; padding: 10px 14px; }
+  }
+</style>
+</head>
+<body>
+<h1>爆弾シューティングゲーム</h1>
+<p id="instruction">
+  ⚠️ ←→キー または したのボタン でいどう ／ スペースキー or 🔥ボタン ではっしゃ
+</p>
+<p>スコア: <span id="score">0</span></p>
+
+<div id="gameWrapper">
+  <div id="gameArea">
+    <div id="player"></div>
+    <div id="countdown"></div>
+  </div>
+
+  <!-- スマホ・タブレット用 操作ボタン -->
+  <div id="controls">
+    <button id="leftBtn" class="ctrl-btn">◀︎ひだり</button>
+    <button id="shootBtn" class="ctrl-btn">🔥はっしゃ</button>
+    <button id="rightBtn" class="ctrl-btn">みぎ▶︎</button>
+  </div>
+</div>
+
+<p id="status"></p>
+<button id="startBtn">スタート</button>
+<button id="restartBtn">やり直し</button>
+
+<script>
+const gameArea = document.getElementById('gameArea');
+const player = document.getElementById('player');
+const scoreDisplay = document.getElementById('score');
+const status = document.getElementById('status');
+const restartBtn = document.getElementById('restartBtn');
+const startBtn = document.getElementById('startBtn');
+const countdown = document.getElementById('countdown');
+const leftBtn = document.getElementById('leftBtn');
+const rightBtn = document.getElementById('rightBtn');
+const shootBtn = document.getElementById('shootBtn');
+
+let score, gameOver, spawnInterval, fallSpeed, playerX, keys;
+let gameStarted = false;
+
+function initGame() {
+  score = 0;
+  gameOver = false;
+  spawnInterval = 2000;
+  fallSpeed = 2;
+  keys = {};
+  scoreDisplay.textContent = score;
+  status.textContent = "";
+  restartBtn.style.display = "none";
+
+  // プレイヤーを画面中央に配置
+  playerX = (gameArea.clientWidth - player.offsetWidth) / 2;
+  player.style.left = playerX + 'px';
+
+  document.querySelectorAll('.bomb').forEach(b => b.remove());
+  document.querySelectorAll('.bullet').forEach(b => b.remove());
+}
+
+function startCountdown(callback) {
+  let count = 3;
+  countdown.textContent = count;
+  const timer = setInterval(() => {
+    count--;
+    if (count > 0) {
+      countdown.textContent = count;
+    } else {
+      clearInterval(timer);
+      countdown.textContent = "スタート！";
+      setTimeout(() => {
+        countdown.textContent = "";
+        callback();
+      }, 800);
+    }
+  }, 1000);
+}
+
+function startGame() {
+  startBtn.style.display = "none";
+  gameStarted = true;
+  initGame();
+  startCountdown(() => {
+    gameLoop();
+    playerLoop();
+  });
+}
+
+function endGame() {
+  status.textContent = "💀 GAME OVER 💀";
+  gameOver = true;
+  restartBtn.style.display = "inline-block";
+}
+
+function movePlayer() {
+  if (keys['ArrowLeft']) {
+    playerX = Math.max(0, playerX - 5);
+  }
+  if (keys['ArrowRight']) {
+    playerX = Math.min(gameArea.clientWidth - player.offsetWidth, playerX + 5);
+  }
+  player.style.left = playerX + 'px';
+}
+
+// キーボード操作
+document.addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+    e.preventDefault(); // スクロール防止
+  }
+  keys[e.key] = true;
+
+  if (e.key === ' ' && gameStarted && !gameOver) {
+    shoot();
+  }
+});
+
+document.addEventListener('keyup', e => {
+  keys[e.key] = false;
+});
+
+// タッチ／マウス用ボタンをキーに対応させる
+function bindButtonToKey(btn, keyName) {
+  if (!btn) return;
+
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    keys[keyName] = true;
+  });
+
+  btn.addEventListener('pointerup', e => {
+    e.preventDefault();
+    keys[keyName] = false;
+  });
+
+  btn.addEventListener('pointerleave', () => {
+    keys[keyName] = false;
+  });
+
+  btn.addEventListener('pointercancel', () => {
+    keys[keyName] = false;
+  });
+}
+
+bindButtonToKey(leftBtn, 'ArrowLeft');
+bindButtonToKey(rightBtn, 'ArrowRight');
+
+// 発射ボタン
+if (shootBtn) {
+  shootBtn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (gameStarted && !gameOver) {
+      shoot();
+    }
+  });
+}
+
+function shoot() {
+  const bullet = document.createElement('div');
+  bullet.classList.add('bullet');
+
+  let bulletY = gameArea.clientHeight - 40;
+  let bulletX = playerX + (player.offsetWidth - 15) / 2; // 中央から発射
+  bullet.style.left = bulletX + 'px';
+  bullet.style.top = bulletY + 'px';
+  gameArea.appendChild(bullet);
+
+  function moveBullet() {
+    if (gameOver) return;
+
+    bulletY -= 8;
+    bullet.style.top = bulletY + 'px';
+
+    // 画面外に出たら削除
+    if (bulletY < -30) {
+      if (gameArea.contains(bullet)) gameArea.removeChild(bullet);
+      return;
+    }
+
+    document.querySelectorAll('.bomb').forEach(bomb => {
+      const bombRect = bomb.getBoundingClientRect();
+      const bulletRect = bullet.getBoundingClientRect();
+
+      if (
+        !(bulletRect.right < bombRect.left ||
+          bulletRect.left > bombRect.right ||
+          bulletRect.bottom < bombRect.top ||
+          bulletRect.top > bombRect.bottom)
+      ) {
+        if (gameArea.contains(bomb)) gameArea.removeChild(bomb);
+        if (gameArea.contains(bullet)) gameArea.removeChild(bullet);
+        score += 1;
+        scoreDisplay.textContent = score;
+      }
+    });
+
+    requestAnimationFrame(moveBullet);
+  }
+
+  moveBullet();
+}
+
+function createBomb() {
+  if (gameOver) return;
+
+  const bomb = document.createElement('div');
+  bomb.classList.add('bomb');
+
+  let x = Math.random() * (gameArea.clientWidth - 40);
+  let y = -40;
+  bomb.style.left = x + 'px';
+  bomb.style.top = y + 'px';
+  gameArea.appendChild(bomb);
+
+  function fall() {
+    if (gameOver) return;
+
+    y += fallSpeed;
+    bomb.style.top = y + 'px';
+
+    // 底についたらゲームオーバー
+    if (y + 40 >= gameArea.clientHeight) {
+      if (gameArea.contains(bomb)) {
+        endGame();
+      }
+      return;
+    }
+
+    requestAnimationFrame(fall);
+  }
+
+  fall();
+}
+
+function gameLoop() {
+  if (!gameOver) {
+    createBomb();
+    spawnInterval = Math.max(500, spawnInterval * 0.95);
+    fallSpeed += 0.05;
+    setTimeout(gameLoop, spawnInterval);
+  }
+}
+
+function playerLoop() {
+  if (!gameOver) {
+    movePlayer();
+    requestAnimationFrame(playerLoop);
+  }
+}
+
+restartBtn.addEventListener('click', () => {
+  restartBtn.style.display = "none";
+  startBtn.style.display = "inline-block";
+  status.textContent = "";
+});
+
+startBtn.addEventListener('click', startGame);
+
+// 初期状態でスタートボタンを表示
+startBtn.style.display = "inline-block";
+
+// 画面サイズ変更時にプレイヤー位置を補正
+window.addEventListener('resize', () => {
+  playerX = Math.min(playerX, gameArea.clientWidth - player.offsetWidth);
+  playerX = Math.max(0, playerX);
+  player.style.left = playerX + 'px';
+});
+</script>
+</body>
+</html>
